@@ -1,0 +1,330 @@
+# Prüft und veröffentlicht die eigene App (Ordner app/) kostenlos über GitHub Pages.
+#
+# Einmal einschalten: Settings → Pages → Source „GitHub Actions“. Danach geht jede Änderung von selbst online,
+# aber nur, wenn alle Tests und der Durchlauf im Browser bestanden sind. Ist Pages noch aus, wird nur geprüft.
+# Hat eine Fassung schon einmal bestanden, geht sie beim nächsten Mal direkt online (gut 1 statt 5 Minuten).
+# In die Seite kommt nichts Geheimes: Der Code (Secret NTFY_THEMA) bleibt hier, siehe werkzeuge/app_bauen.py.
+name: App
+
+on:
+  push:
+    branches: [main]   # jede Änderung, auch an der config.yaml: Daraus kommen Einstellungen in die App
+  workflow_dispatch:
+    inputs:
+      bilder:
+        description: "Bildschirmfotos zusätzlich ins Protokoll schreiben?"
+        type: boolean
+        default: false
+      link:
+        description: "Danach den Link zum Einrichten in die ntfy-App schicken?"
+        type: boolean
+        default: false
+      iphone:
+        description: "Stattdessen nur im iPhone-Simulator prüfen (dauert 20 bis 60 Minuten)?"
+        type: boolean
+        default: false
+      android:
+        description: "Stattdessen nur auf echtem Android prüfen (Emulator, dauert etwa 10 Minuten)?"
+        type: boolean
+        default: false
+      dauer:
+        description: "Auch die Dauerprobe: Zwei Handys kaufen und verkaufen 3 Minuten lang immer wieder?"
+        type: boolean
+        default: false
+      mac:
+        description: "Auf welchem Mac? xcode-27 hat das iPhone 18 mit iOS 27. Ist eine Sorte gerade überall belegt, bricht GitHub nach 15 Minuten ab"
+        type: choice
+        options: [macos-15-intel, macos-15, macos-26-intel, macos-26, xcode-27]
+        default: macos-15-intel
+      teil:
+        description: "Welcher Teil des iPhone-Tests? Jeder braucht einen eigenen Mac"
+        type: choice
+        options: [alle, durchlauf, einrichten, umstieg]
+        default: alle
+
+permissions:
+  contents: read
+
+env:
+  PLAYWRIGHT: "1.63.0"
+
+jobs:
+  geprueft:
+    name: Schon geprüft?
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: read
+    outputs:
+      schon: ${{ steps.nachsehen.outputs.schon }}
+    steps:
+      - name: Hat genau diese Fassung schon alles bestanden?
+        id: nachsehen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          anzahl=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/app.yml/runs?head_sha=$GITHUB_SHA&status=success&per_page=1" --jq .total_count) || anzahl=0
+          echo "Bestandene Durchläufe dieser Fassung: $anzahl"
+          if [ "$anzahl" -gt 0 ]; then echo "schon=true"; else echo "schon=false"; fi >> "$GITHUB_OUTPUT"
+
+  tests:
+    name: Alle Tests
+    needs: geprueft
+    if: needs.geprueft.outputs.schon != 'true' || inputs.bilder || inputs.dauer
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt pytest
+      - run: python -m pytest -q
+
+  browser:
+    name: App im Browser (${{ matrix.browser }}, ${{ matrix.haelfte }} von 2)
+    needs: geprueft
+    if: needs.geprueft.outputs.schon != 'true' || inputs.bilder || inputs.dauer
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]   # webkit = der Kern von Safari
+        haelfte: [1, 2]               # auf zwei Rechnern: Mit WebKit wird es sonst so eng, dass Prüfungen auf die Sekunde scheitern
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: bash werkzeuge/browser_holen.sh ${{ matrix.browser }}
+      - name: Im Browser durchspielen (immer zwei Teile gleichzeitig)
+        env:
+          BROWSER: ${{ matrix.browser }}
+          TEILE: ${{ matrix.haelfte == 1 && 'browser abend abmelden fragen halten hype kalender start stimmung warum' || 'einrichten gezaehlt kauf privat rueckschau uszahlen wetter woche zeichen' }}
+        run: |
+          mkdir bilder
+          probe() { node "tests/app_$1.cjs" "$BROWSER" bilder > "$1.txt" 2>&1 || touch "$1.rot"; echo "$SECONDS Sekunden" >> "$1.txt"; }
+          export -f probe
+          xargs -n 1 -P 2 bash -c 'probe "$1"' _ <<< "$TEILE"
+          for teil in $TEILE; do echo "--- $teil"; cat "$teil.txt"; done
+          if compgen -G '*.rot'; then exit 1; fi
+      - name: Dauerprobe (dreimal gleichzeitig, einmal davon mit Ausfällen)
+        if: always() && inputs.dauer && matrix.haelfte == 1
+        run: |
+          laeufe=()
+          for probe in 1 1 ausfaelle; do node tests/app_dauerprobe.cjs ${{ matrix.browser }} 180 "$probe" & laeufe+=($!); done
+          schlecht=0
+          for lauf in "${laeufe[@]}"; do wait "$lauf" || schlecht=1; done
+          exit "$schlecht"
+      - name: Bilder ins Protokoll
+        if: always() && inputs.bilder
+        run: python tests/bilder_protokoll.py bilder
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: bilder-${{ matrix.browser }}-${{ matrix.haelfte }}
+          path: bilder
+          retention-days: 5
+
+  # Fremde Dienste (ntfy, Google, Yahoo, TradingView) können mal ausfallen: Das hält die Veröffentlichung nicht auf.
+  echt:
+    name: Mit echtem Push und echten Kursen
+    needs: geprueft
+    if: needs.geprueft.outputs.schon != 'true' || inputs.bilder
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: bash werkzeuge/browser_holen.sh chrome
+      - name: Relays zwischen App und System messen
+        if: always()
+        continue-on-error: true
+        run: node --version && node werkzeuge/relays_messen.mjs ${{ inputs.bilder && '--alle' || '' }}
+      - name: Mitteilungen in Chrome erlauben
+        run: |
+          sudo mkdir -p /etc/opt/chrome/policies/managed
+          echo '{"DefaultNotificationsSetting": 1}' | sudo tee /etc/opt/chrome/policies/managed/mitteilungen.json
+      - run: mkdir bilder && xvfb-run -a node tests/app_echt.cjs bilder
+      - name: Bilder ins Protokoll
+        if: always() && inputs.bilder
+        run: python tests/bilder_protokoll.py bilder
+
+  iphone:
+    name: Echtes Safari im iPhone-Simulator (${{ matrix.teil }})
+    if: inputs.iphone   # nur auf Wunsch
+    runs-on: ${{ inputs.mac || 'macos-15-intel' }}   # der Mac mit Intel ist langsam, aber meistens frei
+    timeout-minutes: 60
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        teil: ${{ fromJSON(inputs.teil == 'alle' && '["durchlauf", "einrichten", "umstieg"]' || format('["{0}"]', inputs.teil)) }}   # gleichzeitig: ein Drittel der Wartezeit
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: XcodeGen (feste Version, Prüfsumme kontrolliert)
+        if: matrix.teil != 'durchlauf'
+        run: |
+          curl -sSfL --retry 8 --retry-delay 5 --retry-all-errors -o "$RUNNER_TEMP/xg.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $RUNNER_TEMP/xg.zip" | shasum -a 256 -c
+          unzip -q "$RUNNER_TEMP/xg.zip" -d "$RUNNER_TEMP" && echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Rechnername für die https-Adresse im Test
+        if: matrix.teil != 'durchlauf'
+        run: echo "127.0.0.1 signale.example.com" | sudo tee -a /etc/hosts
+      - run: mkdir bilder && python -u tests/app_iphone.py bilder --teil=${{ matrix.teil }}
+      - name: Bilder ins Protokoll
+        if: always()
+        run: python tests/bilder_protokoll.py bilder
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: bilder-iphone-${{ matrix.teil }}
+          path: bilder
+          retention-days: 5
+
+  # Echtes Android mit Chrome und Google-Diensten: installieren, die Frage nach den Mitteilungen beantworten, echte Mitteilung bekommen
+  android:
+    name: Echtes Android im Emulator
+    if: inputs.android   # nur auf Wunsch
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - run: pip install -r requirements.txt
+      - run: bash werkzeuge/android_starten.sh
+      - run: mkdir bilder && node tests/app_android.cjs bilder
+      - name: Bilder ins Protokoll
+        if: always()
+        run: python tests/bilder_protokoll.py bilder
+
+  bauen:
+    name: App bauen
+    needs: [geprueft, tests, browser]
+    # Nie ungeprüft: Die Tests sind gerade eben oder schon früher bestanden. Ohne !cancelled() würde GitHub alles überspringen,
+    # was auf die dann ausgelassenen Tests folgt (auch die beiden nächsten Jobs). Ein Lauf nur für iPhone oder Android veröffentlicht nichts.
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && !inputs.iphone && !inputs.android &&
+      (needs.geprueft.outputs.schon == 'true' || (needs.tests.result == 'success' && needs.browser.result == 'success'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      an: ${{ steps.pages.outputs.an }}
+    steps:
+      - name: Ist GitHub Pages eingeschaltet und der Code da?
+        id: pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NTFY_THEMA: ${{ secrets.NTFY_THEMA }}
+        run: |
+          if [ -z "$NTFY_THEMA" ]; then   # ein ganz neues Projekt: Geprüft ist alles, gebaut wird, sobald der Code da ist
+            echo "an=ohne Code" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Die App ist noch nicht online::Es fehlt der Code: Settings → Secrets and variables → Actions → New repository secret, Name NTFY_THEMA. Danach geht sie von selbst online."
+          elif [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" != "$GITHUB_SHA" ]; then
+            echo "an=false" >> "$GITHUB_OUTPUT"
+            echo "Es gibt schon eine neuere Fassung – die geht online, nicht diese."
+          elif [ "$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type 2>/dev/null)" = workflow ]; then
+            echo "an=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "an=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Die App ist noch nicht online::Settings → Pages → Source „GitHub Actions“ wählen. Danach geht sie von selbst online (Mo–Fr tagsüber in etwa 5 Minuten)."
+          fi
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python werkzeuge/app_bauen.py _seite
+        if: steps.pages.outputs.an != 'ohne Code'
+        env:
+          NTFY_THEMA: ${{ secrets.NTFY_THEMA }}
+      - uses: actions/upload-pages-artifact@v5
+        if: steps.pages.outputs.an == 'true'
+        with:
+          path: _seite
+
+  veroeffentlichen:
+    name: Veröffentlichen
+    needs: bauen
+    if: "!cancelled() && needs.bauen.result == 'success' && needs.bauen.outputs.an == 'true'"
+    concurrency:
+      group: app-veroeffentlichen
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.online.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v5
+        id: online
+      - name: Ist die App erreichbar?
+        env:
+          SEITE: ${{ steps.online.outputs.page_url }}
+        run: |
+          for i in 1 2 3 4 5 6; do
+            if curl -sf "${SEITE}konfig.json"; then echo; echo "Online: $SEITE"; exit 0; fi
+            sleep 10
+          done
+          exit 1
+
+  # Die echte Seite mit dem echten Code gegen das laufende System. Liest nur mit, auf den Handys erscheint davon nichts.
+  nachher:
+    name: Veröffentlichte App prüfen
+    needs: veroeffentlichen
+    if: "!cancelled() && needs.veroeffentlichen.result == 'success'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true   # online ist sie da schon, und fremde Dienste können mal ausfallen
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash werkzeuge/browser_holen.sh webkit
+      - run: node tests/app_veroeffentlicht.cjs "https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}/"
+        env:
+          NTFY_THEMA: ${{ secrets.NTFY_THEMA }}
+
+  link:
+    name: Link in die ntfy-App schicken
+    needs: veroeffentlichen
+    if: "!cancelled() && needs.veroeffentlichen.result == 'success' && inputs.link"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python werkzeuge/app_link.py
+        env:
+          NTFY_THEMA: ${{ secrets.NTFY_THEMA }}
+          NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}

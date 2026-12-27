@@ -1,0 +1,204 @@
+# Läuft automatisch auf GitHub – kein eigener PC nötig.
+# Einrichtung: README, Abschnitt "Dauerbetrieb", Variante B.
+#
+# Dauerlauf: Ein Lauf bleibt rund 2 Stunden an (rund um den US-Start bis zu 5, damit dort keine Pause
+# entsteht) und prüft Kurse alle paar Sekunden, Nachrichten jede Minute (python live.py --dauer-minuten 115).
+# Ist noch Handelszeit (Mo–Fr 6:30–22:20 Uhr), stößt er am Ende den nächsten Lauf an. Der stündliche Zeitplan
+# ist nur die Sicherung, falls die Kette einmal reißt (GitHub startet geplante Läufe oft verspätet).
+# Morgens kommt der Tagesbericht mit Fahrplan, stündlich ein Marktupdate, abends die Bilanz.
+# Nachts und am Wochenende bleibt kein Lauf an: Da sieht nur etwa jede Stunde einer kurz nach, ob etwas
+# ganz Großes passiert ist (die Wache, signal_system/wache.py).
+# Die Meldungen kommen als Push-Nachricht über die App ntfy (Thema im Secret NTFY_THEMA).
+# Öffentliches Repository = unbegrenzte Gratis-Minuten bei GitHub.
+name: Börsen-Signale
+
+on:
+  schedule:
+    - cron: "35 2,3,4 * * 1-5" # Mo–Fr früh: wartet bis 6:30 Uhr und startet dann pünktlich. Mehrmals und so zeitig,
+                               # weil GitHub oft über eine Stunde zu spät dran ist oder einen Start ganz auslässt
+    - cron: "5 5-20 * * 1-5"   # Mo–Fr stündlich: startet den Dauerlauf, falls gerade keiner läuft
+    - cron: "7,22,37,52 0-3,20-23 * * 1-5"   # Mo–Fr nachts: die Wache sieht kurz nach (wer nach 3:30 Uhr kommt, wartet auf den Beginn)
+    - cron: "7,22,37,52 * * * 0,6"           # Samstag und Sonntag ebenso, rund um die Uhr
+    - cron: "17 9 * * 0"       # Sonntag: Backtest auffrischen (Kennzahlen je Aktie) und nachzählen, was nach Trumps Beiträgen passiert ist
+    - cron: "35 14-17 * * 0"   # Sonntag: Vorschau auf die neue Börsenwoche, wartet bis 18 Uhr (mehrmals wie am Morgen, sie kommt trotzdem nur einmal)
+  workflow_dispatch:
+    inputs:
+      aufgabe:
+        description: "Was soll laufen?"
+        type: choice
+        options: [live, bericht, vorschau, backtest, tagestest, quellentest, probelauf, scheine, kalender, waechter]
+        default: live
+      fokus:
+        description: "Nur diese Werte melden (z. B. META,DIS) – leer = alle"
+        type: string
+        default: ""
+      fokus_minuten:
+        description: "Wie lange der Fokus gilt (Minuten)"
+        type: string
+        default: "120"
+      jetzt:
+        description: "Sofort „📍 Stand jetzt“ und die neuesten Nachrichten schicken?"
+        type: choice
+        options: [nein, ja]
+        default: nein
+
+concurrency:
+  group: boersen-signale${{ contains(fromJSON('["quellentest", "probelauf", "scheine", "kalender", "waechter"]'), inputs.aufgabe) && '-messung' || '' }}   # messen geht neben dem Dauerlauf
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: write   # damit der Dauerlauf den nächsten Lauf anstoßen kann
+  pages: read      # nachsehen, ob die App schon veröffentlicht werden kann
+
+env:
+  NTFY_THEMA: ${{ secrets.NTFY_THEMA }}   # optional, sonst gilt das Thema aus config.yaml
+  NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}   # optional: eigenes (kostenloses) ntfy-Konto, siehe README
+  TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+  TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+  ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+  FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+  X_BEARER_TOKEN: ${{ secrets.X_BEARER_TOKEN }}
+  # Optional: KI über dein Claude-Abo (Token aus `claude setup-token`, README Abschnitt 7)
+  CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+  PYTHONUNBUFFERED: "1"
+
+jobs:
+  lauf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+
+      # Sobald GitHub Pages eingeschaltet ist, geht die App von selbst online (Workflow app.yml).
+      # Das prüft ein Helfer im Hintergrund alle paar Minuten, er hält hier nichts auf.
+      - name: App veröffentlichen, sobald GitHub Pages an ist
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SEITE: https://${{ github.repository_owner }}.github.io
+        run: nohup werkzeuge/app_online.sh "$SEITE/${GITHUB_REPOSITORY#*/}/" > app_online.txt 2>&1 &
+
+      # Claude Code nur morgens (Tagesbericht mit Recherche) und nur mit Abo-Token installieren,
+      # damit die GitHub-Minuten reichen. Tagsüber laufen die Durchläufe ohne KI.
+      - name: Claude Code installieren (optional, KI über dein Abo)
+        if: env.CLAUDE_CODE_OAUTH_TOKEN != ''
+        env:
+          AUFGABE: ${{ inputs.aufgabe }}
+        run: |
+          if [ "$(date -u +%H)" -lt 9 ] || [ "$AUFGABE" = "bericht" ]; then
+            npm install -g @anthropic-ai/claude-code
+          fi
+
+      # Gedächtnis zwischen den Läufen: Papierdepot, gemeldete News, Kalender, KI-Kosten, letzter Bericht
+      # Laden und Speichern getrennt: actions/cache speichert sonst nur bei Erfolg – ein abgebrochener
+      # Lauf hätte Papierdepot und gemeldete Signale vergessen.
+      - name: Zustand laden
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            data/*.json
+            ausgabe/aktuell.json
+            ausgabe/aktuell.html
+          key: zustand-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: zustand-
+
+      # Prüft, wohin die Meldungen gehen: ntfy-Thema (config.yaml) und/oder Telegram-Secrets.
+      # Fehlt bei Telegram die Chat-ID, schickt der Bot sie dir (mit Link zur Secret-Seite).
+      - name: Benachrichtigung prüfen
+        id: kanal
+        run: python telegram_einrichten.py --github
+
+      # Die Protokolle hier kann jeder lesen. Welche Aktien gerade im Fokus stehen, erscheint darin nur als ***
+      - name: Fokus verdecken
+        if: inputs.fokus
+        run: echo "::add-mask::$(jq -r .inputs.fokus "$GITHUB_EVENT_PATH")"
+
+      - name: Dauerlauf (Live-Kurse, Nachrichten, Signale)
+        id: dauer
+        if: steps.kanal.outputs.bereit == 'true' && ((github.event_name == 'schedule' && !endsWith(github.event.schedule, ' 0')) || inputs.aufgabe == 'live')   # nicht für die beiden Zeitpläne nur am Sonntag. Nachts und am Wochenende: eine Runde der Wache
+        env:
+          FOKUS: ${{ inputs.fokus }}
+          FOKUS_MINUTEN: ${{ inputs.fokus_minuten || '120' }}
+          JETZT: ${{ inputs.jetzt || 'nein' }}
+        run: |
+          EXTRA=""
+          if [ "$JETZT" = "ja" ]; then EXTRA="--jetzt"; fi
+          python live.py --dauer-minuten 115 --fokus "$FOKUS" --fokus-minuten "$FOKUS_MINUTEN" $EXTRA
+
+      - name: Tagesbericht jetzt
+        if: steps.kanal.outputs.bereit == 'true' && inputs.aufgabe == 'bericht'
+        run: python live.py --bericht
+
+      - name: Sonntags-Vorschau
+        if: steps.kanal.outputs.bereit == 'true' && (github.event.schedule == '35 14-17 * * 0' || inputs.aufgabe == 'vorschau')
+        run: python live.py --vorschau
+
+      - name: Trump-Effekt (was der Nasdaq 100 nach seinen früheren Beiträgen gemacht hat)
+        if: github.event.schedule == '17 9 * * 0' || inputs.aufgabe == 'backtest'
+        continue-on-error: true   # antwortet das Archiv nicht, gilt die Rechnung der letzten Woche weiter
+        run: python run_trumpeffekt.py
+
+      - name: Statistik je Aktie (nach welchem Start es wie weiterging, wann sie sich am stärksten bewegt)
+        if: github.event.schedule == '17 9 * * 0' || inputs.aufgabe == 'backtest'
+        continue-on-error: true   # fehlen Kurse, gilt die Rechnung der letzten Woche weiter
+        run: python run_statistik.py
+
+      - name: Backtest
+        if: github.event.schedule == '17 9 * * 0' || inputs.aufgabe == 'backtest'
+        run: python run_backtest.py --zeitraum 10y
+
+      - name: Tagestest (die Live-Signale der letzten Wochen nachgerechnet)
+        if: github.event.schedule == '17 9 * * 0' || inputs.aufgabe == 'backtest'
+        run: python run_tagestest.py
+
+      - name: Tagestest, alle Einstellungen gegeneinander
+        if: inputs.aufgabe == 'tagestest'
+        run: python run_tagestest.py --suche
+
+      - name: Quellentest (echte Schlagzeilen und Probelauf an ein zufälliges Thema)
+        if: inputs.aufgabe == 'quellentest'
+        run: python quellentest.py --auswahl --probelauf --minuten 8
+
+      - name: Probelauf (der Dauerlauf für eine Minute, Meldungen und Knöpfe an ein zufälliges Thema)
+        if: inputs.aufgabe == 'probelauf'
+        run: python quellentest.py --probelauf
+
+      - name: Scheintest (findet das System Knock-out und Basispreis zu einer ISIN?)
+        if: inputs.aufgabe == 'scheine'
+        run: python quellentest.py --scheine
+
+      - name: Kalender (Termine holen, zeigen und gleich in die App legen, ohne Mitteilung)
+        if: inputs.aufgabe == 'kalender'
+        run: python quellentest.py --kalender
+
+      - name: Gewinn-Wächter ausmessen (ab wann er klingeln sollte)
+        if: inputs.aufgabe == 'waechter'
+        run: python run_tagestest.py --waechter
+
+      - name: Ist die App online?
+        if: always()
+        run: cat app_online.txt || true
+
+      - name: Zustand speichern (auch bei Abbruch)
+        if: always() && !contains(fromJSON('["quellentest", "probelauf", "scheine", "kalender", "waechter"]'), inputs.aufgabe)
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            data/*.json
+            ausgabe/aktuell.json
+            ausgabe/aktuell.html
+          key: zustand-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # Kette: noch Handelszeit -> nächsten Dauerlauf starten (wartet, bis dieser Lauf fertig ist)
+      - name: Nächsten Dauerlauf anstoßen
+        if: always() && steps.dauer.outputs.weiter == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run signale.yml --ref "${{ github.ref_name }}" -f aufgabe=live
+

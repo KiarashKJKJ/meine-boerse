@@ -1,0 +1,18 @@
+{
+  "name": "Börsen-Signale",
+  "short_name": "Signale",
+  "description": "Private App für einen kleinen Freundeskreis. Keine Anlageberatung.",
+  "lang": "de",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#050708",
+  "theme_color": "#050708",
+  "categories": ["finance", "news"],
+  "icons": [
+    { "src": "icons/ausbruch-256.png", "sizes": "256x256", "type": "image/png", "purpose": "any" },
+    { "src": "icons/ausbruch-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/ausbruch-android.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

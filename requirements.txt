@@ -1,0 +1,14 @@
+pandas>=2.0
+numpy>=1.24
+requests>=2.28
+pyyaml>=6.0
+# Optional: KI-Analyse der Nachrichten mit Claude (ohne läuft die Wortliste)
+anthropic>=2.19
+# Ersatz-Datenquelle für Kurse und Quartalstermine deutscher Aktien
+yfinance>=1.0
+websockets>=13
+# Bilder zu den Meldungen (Kerzen-Charts) und verschlüsselter Versand an die eigene App
+pillow>=10
+cryptography>=42
+# Informationsblatt (PDF) zu einem Knock-out-Schein lesen
+pypdf>=5

@@ -1,0 +1,338 @@
+# =====================================================================
+#  Börsen-Signal-System – Konfiguration
+#  Alle Werte kannst du anpassen. Zahlen in Prozent als Dezimalzahl
+#  (0.01 = 1 %).
+# =====================================================================
+
+# ---------------------------------------------------------------------
+# KOSTENLOS-MODUS
+# true  = nichts kostet extra: Kurse (Yahoo), Nachrichten (RSS), Termine,
+#         Push per ntfy oder Telegram, optional Finnhub (kostenloser Schlüssel) und Claude über
+#         dein Claude-Abo (ki: zugang: abo, zählt zu deinem Nutzungslimit).
+#         Claude-API und X/Twitter bleiben AUS, auch wenn Schlüssel gesetzt sind.
+# false = auch Claude-API und X erlaubt. Das kostet Geld (README, Abschnitte 7 und 8).
+# ---------------------------------------------------------------------
+kostenlos: true
+
+# ---------------------------------------------------------------------
+# Konto & Risiko – DAS WICHTIGSTE. Lieber zu vorsichtig als zu mutig.
+# ---------------------------------------------------------------------
+konto:
+  kapital_eur: 600              # Gesamtes Trading-Kapital
+  risiko_pro_trade: 0.03        # Max. Verlust bis zum Stop: 3 % des Kapitals (risikofreudig)
+  max_totalverlust_pro_position: 0.09  # Wenn der Knock-out trotzdem fällt (Gap):
+                                       # max. 9 % des Kapitals verloren (= ca. 50 € Einsatz)
+  max_positionen: 6             # Tagesbericht: höchstens so viele LONG/SHORT-Kandidaten
+  max_hebel: 20                 # Obergrenze, egal wie gut das Signal ist (risikofreudig)
+  min_hebel: 2                  # Darunter lohnt ein Knock-out kaum -> Hinweis
+  gebuehr_pro_order_eur: 1.0    # Trade Republic Fremdkostenpauschale
+
+risiko:
+  stop_atr_faktor: 1.5          # Stop-Loss = 1,5 x ATR(14) vom Kurs entfernt
+  ko_puffer_atr_faktor: 0.5     # KO-Schwelle mind. 0,5 ATR HINTER dem Stop
+  min_ko_abstand: 0.04          # KO-Schwelle mind. 4 % vom Kurs entfernt (= höchstens Hebel 25)
+  ziel_rr: 2.0                  # Kursziel = 2 x Stop-Abstand (Chance/Risiko 2:1)
+  max_haltedauer_tage: 10       # Spätestens nach 10 Handelstagen neu bewerten
+  max_volatilitaet: 0.80        # Aktien mit > 80 % Jahresvola: nur ABWARTEN
+  # Risikomodell (Score 1 = gering bis 10 = extrem), siehe signal_system/risikomodell.py
+  hebel_reduzieren_ab: 6        # ab diesem Risiko-Score nur noch min_hebel
+  max_risiko_score_trade: 8     # darüber kein Trade
+  korrelation_grenze: 0.7       # Trades, die fast gleich laufen: Einsatz halbieren
+
+# ---------------------------------------------------------------------
+# Signal-Logik
+# ---------------------------------------------------------------------
+signal:
+  schwelle_long: 0.20           # Gesamtscore >= 0.20 -> LONG (viele Signale)
+  schwelle_short: -0.20         # Gesamtscore <= -0.20 -> SHORT
+  # Gewichte der Teilsignale (Summe = 1)
+  gewichte:
+    trend: 0.30
+    momentum: 0.30
+    ueberhitzung: 0.10
+    news: 0.20
+    markt: 0.10
+  vix_angst: 30                 # VIX darüber = Panikmodus (Longs strenger)
+  vix_ruhig: 20
+
+# ---------------------------------------------------------------------
+# Nachrichten
+# ---------------------------------------------------------------------
+news:
+  max_alter_stunden: 72         # Ältere Meldungen ignorieren
+  halbwertszeit_stunden: 24     # Neue Meldungen zählen mehr als alte
+  watch_intervall_minuten: 15   # Wie oft news_watch.py nach News schaut
+  alarm_schwelle: 0.6           # |Stimmung| ab der ein Alarm kommt
+  voll_budget_sekunden: 120     # Suche je Aktie: höchstens so lange (sonst stockt der Live-Takt)
+  parallel: 12                  # so viele Feeds gleichzeitig
+  # Eilmeldungen im Live-Modus: jede Quelle hat ihren eigenen Takt. Gemessen am 22.12.2026 kommen diese
+  # Quellen 0,5 bis 4 Minuten nach der Veröffentlichung (Google News allgemein: 3 bis 16 Stunden!).
+  eil_max_alter_minuten: 45     # Älteres ist keine Eilmeldung mehr
+  senden_max_alter_minuten: 35  # mittelgroße Meldungen nur, solange sie frisch sind (ganz große bis 45 Minuten)
+  klein_max_alter_minuten: 15   # kleine Meldungen (neues Produkt, einzelne Analysten …) nur ganz frisch
+  reaktion_minuten: 12          # so lange warten, ob der Kurs auf eine mittelgroße Meldung reagiert
+  max_pro_stunde: 10            # höchstens so viele Nachrichten pro Stunde (ganz große kommen immer)
+  yahoo_sekunden: 60            # Yahoo Finance je Aktie (Reuters, Bloomberg, MT Newswires …), 0 = aus
+  google_sekunden: 300          # Google News je Aktie, nur Meldungen der letzten Stunde, 0 = aus
+  schnelle_quellen:
+    # eilig = Abstand der Abfragen, wenn gerade wichtige US-Zahlen kommen. aufsparen = antwortet nur selten: kurz vor den
+    # Zahlen nicht mehr fragen, dafür genau in dem Moment, in dem sie da sind
+    - {name: marketfeed, telegram: marketfeed, sekunden: 20, eilig: 8}
+    - {name: FinancialJuice, telegram: financialjuice, sekunden: 20, eilig: 8}
+    - {name: FinancialJuice, url: "https://www.financialjuice.com/feed.ashx?xy=rss", sekunden: 65, aufsparen: true}  # lehnt häufigere Anfragen ab
+    - {name: SeekingAlpha, url: "https://seekingalpha.com/market_currents.xml", sekunden: 30}
+    - {name: investingLive, url: "https://investinglive.com/feed/news", sekunden: 120}  # gemessen: neue Meldungen erst nach Stunden
+    - {name: CNBC, url: "https://www.cnbc.com/id/100003114/device/rss/rss.html", sekunden: 45, eilig: 15}
+    - {name: CNBC, url: "https://www.cnbc.com/id/19854910/device/rss/rss.html", sekunden: 60}
+    - {name: MarketWatch, url: "https://feeds.content.dowjones.io/public/rss/mw_bulletins", sekunden: 45}
+    - {name: MarketWatch, url: "https://feeds.content.dowjones.io/public/rss/mw_topstories", sekunden: 60}
+    - {name: Investing.com, url: "https://www.investing.com/rss/news_25.rss", sekunden: 60}
+    - {name: Investing.com, url: "https://www.investing.com/rss/news_1062.rss", sekunden: 60}
+    - {name: Benzinga, url: "https://www.benzinga.com/feed", sekunden: 60}
+    - {name: PR Newswire, url: "https://www.prnewswire.com/rss/news-releases-list.rss", sekunden: 60}
+    - {name: US-Notenbank, url: "https://www.federalreserve.gov/feeds/press_all.xml", sekunden: 60}
+    # Trump-Alarm: Beiträge von Truth Social über öffentliche Spiegel. Gemeldet wird nur, was Kurse bewegen kann (signal_system/trump.py)
+    # gemessen (25.12.2026): Trump etwa 2 Minuten nach ihm, seine Zeitangabe ist um so viel zu spät (verzug). Trump 2 alle 5 Minuten, nur als Ersatz
+    - {name: Trump, trump: "bluesky:trumpreposter.bsky.social", sekunden: 15, verzug: 120}
+    - {name: Trump 2, trump: "bluesky:trumpstruth.bsky.social", sekunden: 60}
+    - {name: Trump Archiv, trump: archiv, url: "https://trumpstruth.org/feed", sekunden: 60}      # ganzer Text
+    # Direkt vom Amt, nur in den ersten vier Minuten nach dem passenden Termin (nur_bei = Wort im Namen des Termins)
+    - {name: US-Notenbank, amt: fed, nur_bei: Zinsentscheid, sekunden: 3}
+    - {name: US-Statistikamt BIP, amt: bip, nur_bei: Bruttoinlandsprodukt, sekunden: 4}
+    - {name: US-Statistikamt PCE, amt: pce, nur_bei: PCE, sekunden: 4}
+    - {name: US-Statistikamt Census, amt: census, nur_bei: "Einzelhandelsumsatz|langlebiger Güter", sekunden: 4}
+    - {name: US-Arbeitsministerium CPI, amt: inflation, nur_bei: CPI, sekunden: 11}            # höchstens 25 Abfragen am Tag erlaubt
+    - {name: US-Arbeitsministerium Jobs, amt: jobs, nur_bei: Arbeitsmarktbericht, sekunden: 11}
+    - {name: US-Arbeitsministerium PPI, amt: erzeugerpreise, nur_bei: Erzeugerpreise, sekunden: 11}
+  allgemeine_feeds:
+    - name: tagesschau Wirtschaft
+      url: https://www.tagesschau.de/wirtschaft/index~rss2.xml
+    - name: Google News Wall Street
+      url: https://news.google.com/rss/search?q=Wall+Street+Nasdaq+when:1d&hl=de&gl=DE&ceid=DE:de
+    - name: Google News Stock Market
+      url: https://news.google.com/rss/search?q=stock+market+when:1d&hl=en-US&gl=US&ceid=US:en
+    - name: CNBC
+      url: https://www.cnbc.com/id/100003114/device/rss/rss.html
+    - name: MarketWatch
+      url: https://feeds.content.dowjones.io/public/rss/mw_topstories
+    - name: Investing.com
+      url: https://www.investing.com/rss/news_25.rss
+
+# ---------------------------------------------------------------------
+# KI (Claude): Schlagzeilen bewerten, live im Web recherchieren, Briefing
+# Anmeldung: `ant auth login` oder Umgebungsvariable ANTHROPIC_API_KEY
+# ---------------------------------------------------------------------
+ki:
+  modus: auto                   # auto = nutzen, wenn eingerichtet | an | aus
+  zugang: abo                   # abo = über Claude Code mit deinem Claude-Abo (Pro/Max): keine Extrakosten,
+                                #       zählt aber zu deinem Nutzungslimit, wie deine Chats mit Claude
+                                # api = Claude-API mit eigenem Console-Konto: kostet Geld, nur mit kostenlos: false
+  tiefenanalyse_max_aktien: 3   # Live-Websuche für die stärksten Trade-Kandidaten
+  websuchen_pro_analyse: 4
+  marktbriefing: true           # Morgendliches Briefing mit Websuche
+  veto: true                    # KI-Recherche darf Trades stoppen (Gegenrichtung/sehr hohes Risiko)
+                                # und bei "abwarten" den Einsatz halbieren
+  # --- nur für zugang: abo ---
+  abo_modell: sonnet            # sonnet schont dein Limit, opus ist gründlicher
+  abo_max_aufrufe_pro_tag: 12   # Schutz für dein Limit: danach ohne KI weiter bis morgen
+  abo_schlagzeilen: false       # true = zusätzlich jeden Morgen die Schlagzeilen jeder Aktie bewerten
+                                #        (ein Aufruf pro Aktie, verbraucht viel Limit)
+  # --- nur für zugang: api ---
+  modell: claude-opus-5-5
+  tagesbudget_usd: 3.00         # Harte Obergrenze pro Tag, danach ohne KI weiter
+  preise:                       # USD, für die Kostenschätzung (Claude Opus 5.5; bei anderem Modell anpassen)
+    eingabe_pro_mio: 4.0        # pro 1 Mio. Eingabe-Token
+    ausgabe_pro_mio: 20.0       # pro 1 Mio. Ausgabe-Token (inkl. Denk-Token)
+    cache_lesen_pro_mio: 0.20   # pro 1 Mio. Token aus dem Prompt-Cache
+    websuche: 0.01              # pro Websuche
+
+# ---------------------------------------------------------------------
+# Termine: Quartalszahlen und Wirtschaftsdaten
+# ---------------------------------------------------------------------
+termine:
+  vorschau_tage: 21             # so weit schauen Meldungen und Regeln voraus
+  app_tage: 100                 # so weit reicht der Kalender in der App
+  makro_sperre_minuten: 30      # Live: keine neuen Trades ±30 Min um Zinsentscheide & Co.
+  makro_laender: [USD]          # nur US-Wirtschaftstermine (EUR dazu, wenn wieder DAX-Werte beobachtet werden)
+  # Eigene Termine, falls eine Quelle etwas nicht kennt, z. B.:
+  # manuell:
+  #   - {datum: 2027-01-28, symbol: SAP.DE, titel: Quartalszahlen}
+  #   - {datum: 2027-01-29, zeit: "2027-01-29T20:00:00+01:00", titel: Fed-Zinsentscheid}
+  manuell: []
+
+# ---------------------------------------------------------------------
+# Live-Modus (live.py): "JETZT LONG/SHORT", Ausstiegs-Alarme, Papierdepot
+# ---------------------------------------------------------------------
+live:
+  intervall_minuten: 1          # alles Übrige einmal pro Minute (Bericht, Termine, Marktupdate …)
+  takt_sekunden: 4              # was eilt, alle 4 Sekunden: Ausstiege, Einstiege, Kurssprünge, Eilmeldungen
+  kurse_sekunden: 20            # so oft alle Kerzen neu laden; dazwischen kommen die Kurse live (ca. 2 Sekunden alt)
+  einstieg_bestaetigen_sekunden: 20  # ein Kaufsignal muss so lange halten, sonst war es nur ein Zucken
+  eroeffnungsspanne_minuten: 30 # erste Minuten nach dem US-Start: daraus ergeben sich die Auslöse-Kurse
+  sprung:                       # „⚡ Nvidia −1,2 % in 4 Minuten“ mit möglichem Grund und Chart
+    aktiv: true
+    mindestens_prozent: 0.8     # ruhige Aktien ab 0,8 % in 5 Minuten …
+    atr_faktor: 0.35            # … wilde erst ab 35 % ihrer üblichen Tagesschwankung
+    markt_symbol: QQQ           # für den Markt-Alarm: ETF auf den Nasdaq 100, kommt live (der Future nicht)
+    markt_prozent: 0.45
+    ruhe_minuten: 30            # je Aktie und Richtung höchstens alle 30 Minuten
+  app:
+    stand_minuten: 4            # Startseite der eigenen App so oft auffrischen
+  news_voll_minuten: 30         # nur ohne Dauerlauf: alle Quellen höchstens alle 30 Min
+  news_sperre_stunden: 6        # Nach starker Nachricht: so lange kein Einstieg dagegen
+  makro_vorwarnung_minuten: 45  # Vorwarnung vor Zinsentscheiden, Inflationsdaten & Co.
+  tagesbericht_uhrzeit: "07:45" # Tagesbericht automatisch erstellen
+  marktupdate_stunden: [9, 10, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21]  # „📈 Marktupdate“ zur vollen Stunde
+                                # (vor 15:30: vorbörsliche Kurse; der Ausblick auf den US-Start und ~15:32 der Start selbst kommen extra)
+  us_vorab_minuten: 15          # so viele Minuten vor dem US-Start kommt der Ausblick, dann läuft in der App auch der Countdown
+  vorboerse_grenze_prozent: 0.5 # vorbörsliche Bewegungen ab dieser Größe nennen
+  abendbilanz_uhrzeit: "21:40"  # Tagesbilanz des Papierdepots (vor dem letzten GitHub-Lauf)
+  vorschau_uhrzeit: "18:00"     # Sonntags-Vorschau auf die neue Börsenwoche (Termine, letzte Woche, Nachrichten vom Wochenende)
+  zahlen_abend: true            # Hat eine der Aktien abends nach US-Börsenschluss Quartalszahlen, bleibt das System bis 23:55 Uhr wach und meldet das Ergebnis
+  fokus_intervall_minuten: 5    # Fokus-Modus: Zwischenstand so oft (geprüft wird jede Minute)
+  news_meldungen: alle         # alle = jede auffällige Meldung zu deinen Aktien | wichtig = nur offene Signale + kritische
+  max_offene_signale: 10       # Live: so viele Signale gleichzeitig verfolgen (mit Ausstiegs-Meldungen)
+  kandidat_schwelle: 0.10       # Auch schwächere Signale live beobachten …
+  kandidat_min_relvolumen: 1.0  # … aber nur bei erhöhtem Volumen kaufen
+  max_abstand_vwap_atr: 1.5     # Nicht hinterherlaufen: max. 1,5 ATR über/unter VWAP
+  markt_filter_prozent: 0.6     # Kein Long, wenn der Index heute > 0,6 % im Minus ist
+  schock_index_prozent: 1.5     # Alarm, wenn der Index so stark fällt/steigt
+  schock_vix_prozent: 15        # Alarm, wenn der VIX heute so stark steigt
+  news_ausstieg: true           # Papierdepot: bei kritischer Gegen-Nachricht aussteigen
+  papier_spread: 0.004          # Kosten je Trade im Papierdepot (Spread)
+  finanzierung_pa: 0.07         # Haltekosten der Knock-outs pro Jahr
+  trend:                        # An starken Markttagen auch gegen das Morgensignal mitgehen
+    aktiv: true                 # (z. B. Nvidia SHORT, wenn der Nasdaq stark fällt)
+    markt_prozent: 0.5          # ab dieser Tagesbewegung des Index (S&P 500 bzw. DAX)
+    max_pruefungen: 50          # höchstens so viele Aktien pro Durchlauf zusätzlich prüfen
+  # Tages-Schwerpunkt: eigener Block im Marktupdate, im „Stand jetzt“ und im Bericht, und mehr
+  # Kaufsignale: Bei diesen Werten reicht ein bestätigter Ausbruch im Tagesverlauf (Long nach oben,
+  # Short nach unten) – auch ohne klares Tagessignal. Endet automatisch nach dem Tag „bis“.
+  # Tages-Schwerpunkt (gilt bis einschließlich `bis`, danach automatisch aus) – README Abschnitt 4
+  schwerpunkt:
+    name: "Dein Fokus"
+    zeichen: "⭐"
+    bis: "2026-12-24"
+    symbole: [META]
+    # index: {Chip-Index: "^SOX"}  # nur bei Chip-Aktien, zum Vergleich: Bewegt sich nur die Aktie oder die ganze Branche?
+    # Besonders wichtig: Signale auch bei extremer Schwankung (mit Warnung), Auslöse-Kurse im Update
+    wichtig: [META]
+    # Nachrichten zu diesen Aktien: Quellen öfter fragen, auch mittelgroße Meldungen sofort schicken
+    nachrichten: {yahoo_sekunden: 20, google_sekunden: 120}
+    sprung_faktor: 0.6             # Kurssprünge schon ab 60 % der üblichen Schwelle melden
+    # Rund um den US-Start: 10 Min vorher ein Überblick mit den wichtigsten Nachrichten, zum Start wie sie eröffnen, danach
+    # bis 60 Min nach dem Start alle 5 Minuten ein Zwischenstand mit neuen Schlagzeilen, dann bis zum Börsenschluss alle 30
+    boersenstart: {vorher_minuten: 10, start_ab_minuten: 2, takt_minuten: 5, bis_minuten: 60, danach_minuten: 30}
+  # Dein Stil: immer 50 € Einsatz und der höchste Hebel (30x–150x), noch am selben Tag verkaufen.
+  # haupt: true  -> das ist DER Plan in jeder „JETZT LONG/SHORT KAUFEN“-Meldung, im Tagesbericht
+  #                 und im Papierdepot (die Bilanz zeigt also genau diesen Stil).
+  # haupt: false -> vorsichtiger Plan (kleiner Hebel, mehrere Tage) plus kleine Zock-Zeile dazu.
+  # Der Hebel richtet sich nach der Schwankung der Aktie: ruhige Werte (Apple, Microsoft) bis 150x,
+  # wilde (Tesla, Palantir) eher 50x – sonst wäre der Knock-out fast sicher.
+  zock:
+    aktiv: true
+    haupt: true
+    einsatz_eur: 50
+    hebel: [150, 125, 100, 75, 50, 40, 30]  # der höchste, der zur Schwankung der Aktie noch passt
+    min_abstand_atr: 0.3        # KO-Abstand mind. 30 % der typischen Tagesschwankung
+    ziel_prozent: 50            # Gewinn mitnehmen bei Zertifikat ca. +50 % (= +25 € bei 50 €)
+    stop_prozent: 50            # Stop-Loss bei Zertifikat ca. −50 % (= −25 €), vor dem Knock-out
+    spread: 0.015               # Papierdepot: Kosten je Trade bei so hohem Hebel (Spread)
+    letzter_einstieg_vor_schluss_minuten: 90  # danach keine neuen Käufe mehr (US: ab 20:30 Uhr)
+
+# ---------------------------------------------------------------------
+# Zusätzliche schnelle Nachrichtenquellen (optional)
+# ---------------------------------------------------------------------
+quellen:
+  finnhub: auto                 # aktiv, wenn FINNHUB_API_KEY gesetzt ist (kostenlos)
+
+x:
+  aktiv: auto                   # aktiv, wenn X_BEARER_TOKEN gesetzt ist (KOSTENPFLICHTIG, nur bei kostenlos: false)
+  tagesbudget_posts: 300        # Höchstens so viele Beiträge pro Tag lesen (Kosten: siehe README)
+  max_pro_abruf: 20             # pro Abruf höchstens so viele neue Beiträge (mind. 10)
+  intervall_minuten: 5          # frühestens alle 5 Min abrufen; das System verlangsamt automatisch,
+                                # damit das Tagesbudget bis 22 Uhr reicht
+  # Eilmeldungs-Konten ("Squawks"). Jedes weitere Konto verbraucht das Budget schneller.
+  # Weitere Möglichkeiten: LiveSquawk, financialjuice, unusual_whales
+  konten: [DeItaone, FirstSquawk]
+  cashtags: false               # zusätzlich $NVDA, $AAPL … suchen (viel Rauschen, teurer)
+
+# ---------------------------------------------------------------------
+# Marktumfeld (Leitindizes)
+# ---------------------------------------------------------------------
+markt:
+  vix: "^VIX"
+  nasdaq: "^IXIC"    # Nasdaq Composite: US-Start um 15:30 Uhr bewerten
+  us_future: "NQ=F"  # Nasdaq-100-Future: Ausblick vor dem US-Start
+  echtzeit:          # Yahoo liefert Futures rund 11 Minuten verspätet (gemessen). Sobald der passende ETF
+    "NQ=F": QQQ      # gehandelt wird (Mo–Fr ab 10:00 Uhr), nimmt das System den: Er kommt in Echtzeit.
+    "ES=F": SPY
+  update:            # stündliches Marktupdate (während der US-Börse)
+    S&P 500: "^GSPC"
+    Nasdaq: "^IXIC"
+  update_vorboerse:  # stündliches Marktupdate vor dem US-Start (seit US-Schluss gestern)
+    Nasdaq 100: "NQ=F"
+    S&P 500: "ES=F"
+  indizes:
+    DE: "^GDAXI"     # DAX für deutsche Aktien
+    US: "^GSPC"      # S&P 500 für US-Aktien
+
+# ---------------------------------------------------------------------
+# Watchlist – Yahoo-Symbol, Name, Region, Suchbegriffe für News
+# Alle hier gelisteten Aktien sind bei Trade Republic handelbar und haben
+# üblicherweise Knock-outs. Prüfe die Verfügbarkeit trotzdem in der App.
+# ---------------------------------------------------------------------
+watchlist:
+  # Bewusst klein: die größten US-Werte plus eure Favoriten (Meta, Disney, Micron …).
+  # Mehr Werte = mehr Meldungen. Deutsche Aktien, Rohstoffe und Krypto sind raus.
+  - {symbol: NVDA,  name: Nvidia,    region: US, isin: US67066G1040, suche: ["Nvidia"]}
+  # auch = Produkte und Dienste, an denen eine Schnellmeldung zur Firma zu erkennen ist („AWS outage“)
+  # isin = Nummer der Aktie: Daran erkennt die App, zu welcher ein Knock-out-Schein gehört
+  - {symbol: AAPL,  name: Apple,     region: US, isin: US0378331005, suche: ["Apple"], auch: ["iPhone", "iPhones", "App Store"]}
+  - {symbol: MSFT,  name: Microsoft, region: US, isin: US5949181045, suche: ["Microsoft"], auch: ["Azure"]}
+  - {symbol: GOOGL, name: Alphabet,  region: US, isin: US02079K3059, suche: ["Alphabet", "Google"], auch: ["YouTube", "Waymo"]}
+  - {symbol: AMZN,  name: Amazon,    region: US, isin: US0231351067, suche: ["Amazon"], auch: ["AWS"]}
+  - {symbol: META,  name: Meta,      region: US, isin: US30303M1027, suche: ["Meta Platforms", "Facebook"], auch: ["Instagram", "WhatsApp"]}
+  - {symbol: AVGO,  name: Broadcom,  region: US, isin: US11135F1012, suche: ["Broadcom"]}
+  - {symbol: TSLA,  name: Tesla,     region: US, isin: US88160R1014, suche: ["Tesla"], auch: ["Cybertruck", "Model Y"]}
+  - {symbol: ORCL,  name: Oracle,    region: US, isin: US68389X1054, suche: ["Oracle"]}
+  - {symbol: NFLX,  name: Netflix,   region: US, isin: US64110L1061, suche: ["Netflix"]}
+  - {symbol: AMD,   name: AMD,       region: US, isin: US0079031078, suche: ["AMD", "Advanced Micro Devices"]}
+  - {symbol: PLTR,  name: Palantir,  region: US, isin: US69608A1088, suche: ["Palantir"]}
+  - {symbol: MU,    name: Micron,    region: US, isin: US5951121038, suche: ["Micron"]}
+  # markt = womit die App sie vergleicht („Fällt nur die Aktie oder der ganze Markt?“), sonst mit dem Nasdaq (QQQ)
+  - {symbol: LLY,   name: Eli Lilly, region: US, isin: US5324571083, suche: ["Eli Lilly"], auch: ["Zepbound", "Mounjaro"], markt: SPY}
+  - {symbol: JPM,   name: JPMorgan,  region: US, isin: US46625H1005, suche: ["JPMorgan", "JP Morgan"], markt: SPY}
+  - {symbol: DIS, name: "Disney", region: US, isin: US2546871060, suche: ["Disney"], auch: ["ESPN", "Hulu"], markt: SPY}
+
+# Aktien, die oft gemeinsam steigen und fallen: „Es liegt nicht an Nvidia, gerade fallen alle Chip-Aktien.“
+# Steht eine in mehreren Gruppen, zählt für sie die erste. Wer in keiner steht, wird nur mit dem Markt verglichen.
+gruppen:
+  Chip-Aktien: [NVDA, AVGO, AMD, MU]
+  Tech-Riesen: [AAPL, MSFT, GOOGL, AMZN, META]
+  KI-Aktien: [ORCL, PLTR, NVDA, AVGO, MSFT]
+
+# ---------------------------------------------------------------------
+# Benachrichtigung aufs Handy per ntfy (kostenlos, ohne Konto, ohne Token)
+#   1. App „ntfy“ installieren (iPhone: App Store, Android: Google Play)
+#   2. In der App auf + tippen und das Thema abonnieren
+# Das Thema ist zufällig gewählt und wirkt wie ein Passwort: Wer es kennt, kann mitlesen.
+# Deshalb steht es nie hier (das Repository ist öffentlich), sondern als geheimes
+# GitHub-Secret NTFY_THEMA. Auf dem eigenen Rechner geht auch eine Umgebungsvariable.
+# ---------------------------------------------------------------------
+benachrichtigung:
+  ntfy_thema: ""   # steht als geheimes GitHub-Secret NTFY_THEMA (Repository ist öffentlich)
+  ntfy_server: "https://ntfy.sh"   # eigener ntfy-Server möglich
+  knoepfe: true   # Knöpfe unter den Meldungen: Details, Stand, News. Fokus und eigene Käufe stellt jeder in der eigenen App ein, nur für sich
+  # Darüber sprechen eigene App und System miteinander (Anmeldung, Fragen, Startseite und Antworten, alles verschlüsselt).
+  # Zwei davon genügen, die anderen sind Reserve. ntfy bleibt für die Meldungen frei: Es nimmt nur 250 Nachrichten am Tag an.
+  # Prüfen oder ersetzen: node werkzeuge/relays_messen.mjs --alle
+  app_relays: ["wss://nos.lol", "wss://relay.primal.net", "wss://relay.ditto.pub", "wss://nostr.mom", "wss://relay.snort.social", "wss://nostr.bitcoiner.social"]
+
+# ---------------------------------------------------------------------
+# Zusätzlich per Telegram (optional, mit Befehlen wie /status)
+# Token und Chat-ID NICHT hier eintragen, sondern als Umgebungsvariablen:
+#   TELEGRAM_BOT_TOKEN und TELEGRAM_CHAT_ID
+# ---------------------------------------------------------------------
+telegram:
+  aktiv: auto   # auto = senden, wenn die Umgebungsvariablen gesetzt sind

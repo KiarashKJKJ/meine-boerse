@@ -1,0 +1,12 @@
+__pycache__/
+.pytest_cache/
+data/cache/
+data/*.json
+ausgabe/
+.venv/
+.env
+*.env
+_seite/
+_vorschau/
+node_modules/
+bilder/
