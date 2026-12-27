@@ -8,7 +8,7 @@ und ein System, das Meldungen schickt und Fragen beantwortet. Die Kurse sind aus
 Befehle über die Eingabe: "neu" (Alarm mit Chart schicken), "alle" (jede Art Meldung einmal), "woche" (Sonntags-Vorschau), "trump" (Trump-Alarm), "wache", "wache trump" und "wache nasdaq" (große Nachricht nachts), "stand" (frische Startseite), "kurs NVDA 150", "getrennt" (Marktupdate
 passend zum Fokus jedes Handys), "nacht", "feierabend", "lage" (was zuletzt angekommen und verschickt ist), "stimmung 12" (der Tacho zeigt große Angst), "hype NVDA 5 DIS neu" (auf Reddit reden fünfmal so viele über Nvidia wie sonst, über Disney sonst kaum einer), "zahlen DIS gut META ?" (Zahlen-Abend: die von Disney sind gut, die von Meta fehlen noch), "verlieren NVDA" (der nächste
 Stand mit diesem Kauf geht verloren), "seit NVDA 1700" (dieser Kauf ist schon so viele Sekunden alt), "knockout NVDA" (er ist ausgeknockt), "termin DIS" (im Kalender kommen Quartalszahlen dazu), "grund NVDA {…}" (warum sich die Aktie bewegt), "statistik neu" (eine neue Rechnung), "uszahlen 60" (US-Zahlen in einer Minute), "abreissen" (alle Leitungen), "github trödelt" und "github geht", "logos fehlen", "logos fremd" (mit einem anderen Code verschlüsselt) und "logos da",
-"niemand da" (vom System kommt nichts mehr) und "wieder da", "bedenkzeit 3" (so viele Sekunden braucht es für jede Antwort), "handel" (wird in New York gerade gehandelt?), "version neu2" (die App neu veröffentlichen), "ende".
+"niemand da" (vom System kommt nichts mehr) und "wieder da", "bedenkzeit 3" (so viele Sekunden braucht es für jede Antwort), "handel" (wird in New York gerade gehandelt?), "version neu2" (die App neu veröffentlichen), "seite weg" (auf GitHub gelöscht), "ausschalter" (stattdessen liegt werkzeuge/abschalten dort), "ende".
 Ausgabe: "BEREIT <Adresse> <Code>", danach für jede Push-Mitteilung "PUSH <Inhalt>" und "FOKUS <Handy: Aktien>", sobald sich etwas ändert.
 """
 from __future__ import annotations
@@ -624,6 +624,8 @@ def aufbauen(port: int = 0, echt: bool = False, daten: dict | None = None, vorsp
         elif wort == "abreissen":  # alle Leitungen der App brechen ab, sie muss sich neu verbinden
             nachbau.abreissen()
             relay.abreissen()
+        elif wort in ("seite weg", "ausschalter"):
+            nachbau.ordner = Path(__file__).resolve().parent.parent / "werkzeuge" / "abschalten" if wort == "ausschalter" else None
         elif wort in ("github trödelt", "github geht"):  # die Einstellungen der App kommen erst nach 8 Sekunden
             nachbau.troedelt = {"konfig.json"} if wort == "github trödelt" else set()
             nachbau.fehlt.discard("konfig.json")

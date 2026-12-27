@@ -372,6 +372,11 @@ sofort geht es mit **Actions → App → Run workflow**. Dein Handy wechselt dan
 draußen, auch in der ntfy-App. Wieder rein kommt nur, wer von dir den neuen Link bekommt. Am besten am Wochenende: Läuft das System
 gerade, kennt es den neuen Code erst nach dem nächsten Wechsel (bis zu fünf Stunden).
 
+**Umgezogen, die alte App soll überall weg:** Das alte Projekt zu löschen reicht nicht. Installierte Apps laufen aus dem Speicher
+des Handys weiter, nur ohne neue Meldungen. Leg deshalb den Inhalt von `werkzeuge/abschalten` unter die alte Adresse, zum Beispiel
+mit einem öffentlichen Projekt `<dein-name>.github.io` und darin einem Ordner, der wie das alte Projekt heißt. Jedes Handy, das die
+alte App danach mit Internet öffnet, löscht sie samt allem, was sie gespeichert hat, und zeigt nur noch „Diese App gibt es nicht mehr“.
+
 **Auf dem iPhone:** den Link in **Safari** öffnen → **≡** links in der Adressleiste (vor iOS 27: **•••** rechts daneben) →
 **Teilen** → **Zum Home-Bildschirm** → **Hinzufügen**. Dann das neue Symbol „Signale“ öffnen und Mitteilungen erlauben.
 Fragt die App trotzdem nach einem Code: im Browser auf „Code kopieren“ tippen, in der App auf „Kopierten Code einfügen“. Wer
@@ -873,6 +878,7 @@ node tests/app_hype.cjs chromium bilder/         # Hype-Radar: Abstände, Sätze
 node tests/app_rueckschau.cjs chromium bilder/   # „Dein Trade im Rückblick“ und die Summe im Monat
 node tests/app_privat.cjs chromium bilder/       # Hinweis beim ersten Öffnen, „Wer liest mit?“ und Bescheid bei einem neuen Handy
 node tests/app_abmelden.cjs chromium bilder/     # „Alle anderen abmelden“: neuer Code, das eigene Handy bleibt drin, alle anderen sind draußen
+node tests/app_abschalten.cjs chromium bilder/   # Ausschalter für eine alte Adresse: Die App löscht sich selbst, eine andere daneben bleibt
 node tests/app_fragen.cjs chromium bilder/       # „Frag die App“: Versteht sie jede Übungsfrage, passt die Antwort zur Lage?
 node tests/app_warum.cjs chromium bilder/        # „Warum bewegt sich die Aktie?“: Aktie, Gruppe oder Markt, mit Schlagzeile
 node tests/app_uszahlen.cjs chromium bilder/     # Countdown für US-Zahlen: letzte Sekunden, Ergebnis, Rangliste

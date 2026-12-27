@@ -104,7 +104,7 @@ jobs:
       - name: Im Browser durchspielen (immer zwei Teile gleichzeitig)
         env:
           BROWSER: ${{ matrix.browser }}
-          TEILE: ${{ matrix.haelfte == 1 && 'browser abend abmelden fragen halten hype kalender start stimmung warum' || 'einrichten gezaehlt kauf privat rueckschau uszahlen wetter woche zeichen' }}
+          TEILE: ${{ matrix.haelfte == 1 && 'browser abend abmelden abschalten fragen halten hype kalender start stimmung warum' || 'einrichten gezaehlt kauf privat rueckschau uszahlen wetter woche zeichen' }}
         run: |
           mkdir bilder
           probe() { node "tests/app_$1.cjs" "$BROWSER" bilder > "$1.txt" 2>&1 || touch "$1.rot"; echo "$SECONDS Sekunden" >> "$1.txt"; }
