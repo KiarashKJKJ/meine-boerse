@@ -388,7 +388,9 @@ async function frage(name, arg = "") {
   z.fragen.set(name + arg, f);
   neuZeichnen(anlass);
   try {
-    await senden("frage/" + z.kennung, { typ: "frage", id: z.kennung, name, arg, offen: name !== "test" });
+    // Eine Testmitteilung gibt es auch nachts und am Wochenende. Dann sieht das System nur ab und zu nach: Sie wartet länger, und in ihrem Fach überholt sie keine andere Frage
+    await (name === "test" ? senden("test/" + z.kennung, { typ: "frage", id: z.kennung, name, arg, offen: false }, 2 * 3600)
+      : senden("frage/" + z.kennung, { typ: "frage", id: z.kennung, name, arg, offen: true }));
   } catch {
     f.zustand = "fehler";
     return neuZeichnen(anlass);
@@ -1087,7 +1089,11 @@ function ansichtMehr() {
         el("input", { type: "checkbox", role: "switch", checked: !z.aus.includes(k), onchange: (e) => artSchalten(k, e.target.checked) })))),
       el("p", { class: "leise" }, "Zu Aktien in deinem Fokus und zu deinen eigenen Käufen kommt mehr. Beides stellst du bei der Aktie ein."),
       ANDROID ? el("p", { class: "leise" }, SPAM_TIPP) : "",
-      el("button", { class: "knopf breit", onclick: (e) => { frage("test"); melde("Test angefordert – schließ die App, dann siehst du die Mitteilung."); e.target.disabled = true; } }, symbol("glocke"), "Testmitteilung schicken"));
+      el("button", { class: "knopf breit", disabled: z.fragen.get("test")?.zustand === "laeuft", onclick: () => {
+        frage("test");
+        melde(systemLaeuft() ? "Test angefordert – schließ die App, dann siehst du die Mitteilung." : "Test angefordert. Die Mitteilung kommt auch, wenn die App zu ist.");
+      } }, symbol("glocke"), "Testmitteilung schicken"),
+      systemLaeuft() ? "" : el("p", { class: "leise" }, "Das System schläft gerade. Bis die Testmitteilung kommt, kann es eine Stunde dauern."));
   } else {
     mitteilungen.append(...[hinweisMitteilungen() || el("p", { class: "leise" }, "Dieser Browser kann keine Mitteilungen empfangen.")]);
   }

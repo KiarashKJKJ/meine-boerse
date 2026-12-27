@@ -16,6 +16,7 @@ from signal_system import live_engine, statistik, trump, wache
 from signal_system.eilnews import Quelle, einordnungen
 from signal_system.live_logik import wieder_offen
 from signal_system.news import Meldung
+from signal_system.sofort import TESTMITTEILUNG
 from signal_system.wache import Wache, future_laeuft, haus, schritte
 from test_sofort import buehne, um  # noqa: F401
 from test_trump import CHINA, nummer
@@ -386,6 +387,16 @@ def test_ein_umzug_waehrend_der_wache_geht_nicht_verloren(nacht, monkeypatch):
     monkeypatch.setattr(n.wache, "_startseite", lambda jetzt: None)
     n.runde()
     assert da == [("alt", "neu")]
+
+
+def test_eine_testmitteilung_kommt_auch_am_wochenende(nacht, monkeypatch):
+    """Wer die App am Sonntag einrichtet, will gleich wissen, ob die Mitteilungen ankommen."""
+    n, da = nacht(), []
+    n.engine.app = SimpleNamespace(abos={}, fragen=lambda: [{"name": "test", "arg": "", "von": "ich", "offen": False}, {"name": "jetzt", "arg": "", "von": "ich", "offen": True}],
+                                   stand=lambda d: None, verlauf=lambda e, i: True, antworten=lambda f, m: da.append((f["von"], f["name"], m.text, m.art)))
+    monkeypatch.setattr(n.wache, "_startseite", lambda jetzt: None)
+    n.runde()
+    assert da == [("ich", "test", TESTMITTEILUNG, "antwort")]
 
 
 # ---------------------------------------------------------------- Wann sie läuft

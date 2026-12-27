@@ -33,6 +33,7 @@ ABO_GUELTIG_S = 45 * 86400     # ältere Anmeldungen nicht mehr übernehmen (die
 OFFEN_S = 12 * 3600            # so lange nach dem letzten Öffnen die Startseite weiter auffrischen
 NEU_S = 180                    # so lange gilt eine Anmeldung als frisch: Google und Apple kennen sie nicht immer sofort
 FRAGE_GUELTIG_S = 5 * 60       # ältere Fragen nicht mehr beantworten
+TEST_GUELTIG_S = 2 * 3600      # die Bitte um eine Testmitteilung schon: Nachts und am Wochenende sieht nur die Wache nach, etwa einmal in der Stunde
 FRAGEN_JE_MINUTE = 30          # Schutz vor Dauerfeuer, je Handy
 STAND_GRENZE = 4000            # die Startseite muss in eine einzige ntfy-Nachricht passen
 STAND_NTFY_S = 15 * 60         # so oft geht sie zusätzlich über ntfy, für Handys, die gerade kein Relay erreichen
@@ -143,6 +144,7 @@ class AppKanal:
         self._weg: dict[str, float] = {}  # abgemeldete Handys und seit wann
         self._leser: dict[str, dict] = {}  # Kennung -> wann die App dort zuletzt offen war („t“), seit wann es sie dort gibt und wann das gemeldet wurde
         self._ohne_push: dict[str, dict] = {}  # Kennung -> Fokus, Stufe des Gewinn-Wächters und wann die App zuletzt offen war (ohne Mitteilungen, etwa am Rechner)
+        self._getestet: dict[str, float] = {}  # Kennung -> von wann die letzte Bitte um eine Testmitteilung war, die beantwortet ist
         self._laden()
         self.rueckweg = Rueckweg(list(relays), self.s.absender, self._aufnehmen, log, self.s.hinweg)
         self._fach, self._stand_ntfy = 0, -1e9
@@ -164,8 +166,9 @@ class AppKanal:
             d = push.auspacken(push.unb64(roh["handys"]), self.s.speicher, "handys") or {}
             self.abos, self._weg, self._ohne_push = d["abos"], d["weg"], d.get("ohne_push") or {}
             self._leser = d.get("mitleser") or {k: {"t": x["t"], "seit": 0} for k, x in self.abos.items()}
+            self._getestet = d.get("getestet") or {}
         except (FileNotFoundError, json.JSONDecodeError, KeyError, ValueError, TypeError):
-            self.abos, self._weg, self._ohne_push, self._leser = {}, {}, {}, {}
+            self.abos, self._weg, self._ohne_push, self._leser, self._getestet = {}, {}, {}, {}, {}
 
     def speichern(self) -> None:
         with self._sperre:
@@ -173,7 +176,9 @@ class AppKanal:
             self._ohne_push = {k: x for k, x in self._ohne_push.items() if time.time() - x["t"] < OFFEN_S}
             bekannt = sorted(((k, x) for k, x in self._leser.items() if time.time() - x["t"] < BEKANNT_S), key=lambda e: -e[1]["t"])
             self._leser = dict(bekannt[:MAX_LESER])
-            paket = push.b64(push.einpacken({"abos": self.abos, "weg": self._weg, "ohne_push": self._ohne_push, "mitleser": self._leser}, self.s.speicher, "handys"))
+            self._getestet = {k: t for k, t in self._getestet.items() if time.time() - t < TEST_GUELTIG_S}
+            paket = push.b64(push.einpacken({"abos": self.abos, "weg": self._weg, "ohne_push": self._ohne_push, "mitleser": self._leser, "getestet": self._getestet},
+                                            self.s.speicher, "handys"))
         self._pfad.write_text(json.dumps({"handys": paket}), encoding="utf-8")
 
     def _entfernen(self, kennung: str, zeit: float) -> bool:
@@ -311,16 +316,26 @@ class AppKanal:
                 elif typ == "ab":
                     if self._entfernen(str(d.get("id"))[:16], zeit):
                         self.log("App: ein Handy abgemeldet")
-                elif typ == "frage" and alter < FRAGE_GUELTIG_S:
+                elif typ == "frage" and alter < (TEST_GUELTIG_S if d.get("name") == "test" else FRAGE_GUELTIG_S):
                     von, name = str(d.get("id", ""))[:16], str(d.get("name", ""))[:20]
                     kauf = name in ("kauf", "tipp")
-                    if self._dauerfeuer(von, kauf):
+                    if self._dauerfeuer(von, kauf) or (name == "test" and not self._test_offen(von, zeit)):
                         continue
-                    self._wege.append(max(0.0, alter))
+                    if name != "test":  # der darf länger liegen
+                        self._wege.append(max(0.0, alter))
                     ergebnis.append({"von": von, "name": name, "arg": str(d.get("arg", ""))[:40], "offen": bool(d.get("offen")),
                                      **({"d": x} if (x := _angaben(d.get("d"))) else {}), **({"t": zeit} if kauf else {})})
             except (TypeError, ValueError):
                 continue
+
+    def _test_offen(self, handy: str, zeit: float) -> bool:
+        """Die Bitte um eine Testmitteilung liegt noch auf den Relays, wenn der nächste Lauf nachsieht. Beantwortet wird sie nur einmal."""
+        with self._sperre:
+            if zeit <= self._getestet.get(handy, 0):
+                return False
+            self._getestet[handy] = zeit
+        self.speichern()
+        return True
 
     def _dauerfeuer(self, handy: str, kauf: bool) -> bool:
         """Will dieses Handy gerade zu viel? Das bremst nie die anderen. Käufe und Verkäufe zählen für sich: Auch wer viel blättert, kann noch

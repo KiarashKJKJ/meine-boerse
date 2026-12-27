@@ -692,6 +692,7 @@ details .tv-rahmen { margin: .7rem -1.18rem -.3rem; box-shadow: none; border-rad
 .knoepfe .breit { flex-basis: 100%; margin: 0; }
 .karte .knopf.breit { margin-bottom: 0; margin-top: .8rem; }
 .knopf.leise { background: none; box-shadow: none; color: var(--text2); font-size: .945rem; font-weight: 400; }
+.karte > .knopf + p.leise { margin-top: .65rem; }
 .knopf.haupt, .knopf.hoch { background: linear-gradient(180deg, #a9f7dc, #6fe0ba); color: var(--akzent-text); box-shadow: 0 0 30px rgb(74 206 170 / .26); }
 .knopf.runter { background: linear-gradient(180deg, #ffbcb5, #ff8c84); color: #2b0906; box-shadow: 0 0 30px rgb(255 120 110 / .2); }
 .knopf.haupt { width: 100%; min-height: 3.4rem; font-size: 1.05rem; margin: .6rem 0; }

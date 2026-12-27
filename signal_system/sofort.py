@@ -35,6 +35,7 @@ BERLIN, NEW_YORK = ZoneInfo("Europe/Berlin"), ZoneInfo("America/New_York")
 INDIZES = {"^IXIC", "^GSPC", "QQQ", "SPY"}  # schwanken deutlich weniger als einzelne Aktien
 RAHMEN = (15, 60, 1440)  # weitere Kerzenlängen in Minuten für den großen Chart der App (5 kommt mit der Antwort, 1 erst auf Wunsch)
 OHNE_ERWARTUNG = ("Nachricht", "Kurs bewegt sich")  # hier ist offen, ob die Meldung gut oder schlecht ist
+TESTMITTEILUNG = "🔔 Test: So kommen deine Meldungen an.\nTippe drauf, dann öffnet sich die App."
 
 
 def vor_minuten(zeit: datetime, jetzt: datetime) -> str:
@@ -802,8 +803,7 @@ class Sofort:
                         self._app_pool.submit(self.app.antworten, f, self._aktie_nachricht(arg, jetzt))
                     continue
                 elif name == "test":
-                    text = "🔔 Test: So kommen deine Meldungen an.\nTippe drauf, dann öffnet sich die App."
-                    erste = self.cfg["watchlist"][0]["symbol"]
+                    text, erste = TESTMITTEILUNG, self.cfg["watchlist"][0]["symbol"]
                     symbol, chart = erste, self._chart(erste, jetzt)
                 else:
                     continue

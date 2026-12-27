@@ -112,7 +112,14 @@ def _von_yfinance(symbol: str, zeitraum: str) -> pd.DataFrame:
         import yfinance as yf  # optional
     except ImportError as e:
         raise KeineDaten("yfinance nicht installiert") from e
-    df = yf.Ticker(symbol).history(period=zeitraum, auto_adjust=True)
+    for versuch in (1, 2, 3):
+        try:
+            df = yf.Ticker(symbol).history(period=zeitraum, auto_adjust=True)
+            break
+        except Exception as e:  # yfinance wirft sehr unterschiedliche Fehler
+            if type(e).__name__ != "OperationalError" or versuch == 3:
+                raise KeineDaten(f"{symbol}: yfinance: {type(e).__name__}") from e
+            time.sleep(1)  # Fragen mehrere gleichzeitig, stolpert es anfangs über seine eigene Datenbank („database is locked“)
     if df.empty:
         raise KeineDaten(f"{symbol}: yfinance lieferte nichts")
     df.columns = [c.lower() for c in df.columns]

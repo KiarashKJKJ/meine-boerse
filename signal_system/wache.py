@@ -23,8 +23,9 @@ from .alarme import reaktion
 from .intraday import ausserboerslich
 from .kurse import Kursspeicher, live_symbole
 from .live_logik import letzter_us_schluss, wieder_offen
+from .nachricht import Nachricht
 from .report import pm_prozent, und
-from .sofort import speicher_aktivieren, vor_minuten
+from .sofort import TESTMITTEILUNG, speicher_aktivieren, vor_minuten
 from .trump import Beitrag
 
 BERLIN, NEW_YORK = ZoneInfo("Europe/Berlin"), ZoneInfo("America/New_York")
@@ -110,9 +111,11 @@ class Wache:
         meldungen = self._holen()
         if (app := self.engine.app) is not None:
             schlafen(max(0.0, 15 - (uhr() - self._beginn).total_seconds()))
-            for f in app.fragen():  # Fragen beantwortet nur das laufende System. Wer die Mitteilungen neu eingeschaltet hat, behält seine Käufe
-                if f["name"] == "umzug" and f["von"]:
+            for f in app.fragen():  # Fragen beantwortet nur das laufende System
+                if f["name"] == "umzug" and f["von"]:  # wer die Mitteilungen neu eingeschaltet hat, behält seine Käufe
                     self.engine._umziehen(f["arg"], f["von"])
+                elif f["name"] == "test" and f["von"]:
+                    app.antworten(f, Nachricht(TESTMITTEILUNG, "antwort"))
         gemeldet = self.auswerten(meldungen, uhr())
         self._startseite(uhr())
         self.engine.statistik_hinlegen(uhr())  # am Sonntag frisch gerechnet

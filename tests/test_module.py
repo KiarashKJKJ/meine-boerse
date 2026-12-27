@@ -1031,6 +1031,34 @@ def test_yahoo_429_schnell_auf_yfinance(monkeypatch):
     assert len(aufrufe) == 1
 
 
+def test_yfinance_stolpert_beim_start_ueber_seine_datenbank(monkeypatch):
+    """Fragen auf einem frischen Rechner mehrere Aktien gleichzeitig, meldet yfinance manchmal „database is locked“. Eine Sekunde später geht es.
+    In der Sonntags-Vorschau fehlte deshalb einmal die ganze letzte Woche."""
+    import yfinance
+    from signal_system import data
+    gesperrt, pausen, gefragt = type("OperationalError", (Exception,), {}), [], []   # so heißt der Fehler bei peewee
+    balken = pd.DataFrame({"Open": 100.0, "High": 101.0, "Low": 99.0, "Close": 100.5, "Volume": 10.0}, index=pd.date_range("2026-12-01", periods=15, tz="America/New_York"))
+
+    def ticker(sym):
+        def history(**k):
+            gefragt.append(sym)
+            if fehler and gefragt.count(sym) <= wie_oft:
+                raise fehler("database is locked")
+            return balken
+        return SimpleNamespace(history=history)
+
+    monkeypatch.setattr(yfinance, "Ticker", ticker)
+    monkeypatch.setattr(data.time, "sleep", pausen.append)
+    data.yahoo_gesperrt()
+    fehler, wie_oft = gesperrt, 2
+    assert len(data.lade_kurse("NVDA", cache=False)) == 15 and pausen == [1, 1]
+    for sym, fehler, fragen in (("AAPL", gesperrt, 3), ("META", TypeError, 1)):   # bleibt es dabei, fehlt nur diese Aktie. Bei anderen Fehlern hilft Warten nicht
+        wie_oft = 9
+        with pytest.raises(data.KeineDaten):
+            data.lade_kurse(sym, cache=False)
+        assert gefragt.count(sym) == fragen
+
+
 def test_zock_variante_hebel_passt_zur_schwankung():
     from signal_system.live_engine import zock_vorschlag
     cfg = {"live": {"zock": {"einsatz_eur": 10, "hebel": [150, 100, 50], "min_abstand_atr": 0.3}}}

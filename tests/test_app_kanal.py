@@ -203,6 +203,22 @@ def test_fragen_aus_der_app(aufbau):
     assert k.gebraucht() and k.gerade_geoeffnet, "jemand hat die App offen: gleich eine frische Startseite schicken"
 
 
+def test_eine_testmitteilung_wartet_auf_die_wache_und_kommt_nur_einmal(aufbau):
+    """Nachts und am Wochenende sieht das System nur ab und zu nach. Auf den Relays liegt die Bitte noch, wenn der nächste Lauf nachsieht."""
+    k, vorhin = aufbau.k, time.time() - 50 * 60
+    bitte = eintrag(k, {"typ": "frage", "t": vorhin, "id": "h1", "name": "test", "offen": False}, "a")
+    k._aufnehmen(bitte)
+    k._aufnehmen(eintrag(k, {"typ": "frage", "t": vorhin, "id": "h1", "name": "jetzt"}, "b"))   # jede andere Frage ist nach fünf Minuten überholt
+    k._aufnehmen(eintrag(k, {"typ": "frage", "t": time.time() - 3 * 3600, "id": "h2", "name": "test"}, "c"))
+    assert k.fragen() == [{"von": "h1", "name": "test", "arg": "", "offen": False}] and k._wege == []
+    neu = AppKanal(CODE, ADRESSE, log=lambda t: None)
+    neu._aufnehmen(bitte)
+    assert neu.fragen() == [], "schon beantwortet, auch wenn ein anderer Lauf es war"
+    neu._aufnehmen(eintrag(neu, {"typ": "frage", "t": time.time(), "id": "h1", "name": "test"}, "d"))   # noch einmal angetippt
+    neu._aufnehmen(eintrag(neu, {"typ": "frage", "t": vorhin, "id": "h3", "name": "test"}, "e"))
+    assert [f["von"] for f in neu.fragen()] == ["h1", "h3"]
+
+
 def test_am_ende_steht_wie_lange_fragen_unterwegs_waren(aufbau):
     zeilen, k = [], aufbau.k
     k.log = zeilen.append

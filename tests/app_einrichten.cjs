@@ -102,6 +102,24 @@ let abbruch = () => {}; // zeigt bei einem Abbruch, wie weit es gekommen ist
     pruefe("… und danach steht da, was bei „Möglicherweise Spam“ hilft", /Benachrichtigung anzeigen[^]*Immer zulassen/.test(await eigene.locator("#inhalt").innerText()));
     await bild(eigene, "android_spam");
     await eigene.getByRole("button", { name: "Los geht’s" }).click();
+    // Die Testmitteilung: Läuft das System, kommt sie sofort. Schläft es, sagt die App vorher, dass es dauern kann
+    await eigene.evaluate(() => { location.hash = "#mehr"; });
+    const test = eigene.getByRole("button", { name: "Testmitteilung schicken" }), schlaeft = eigene.getByText("kann es eine Stunde dauern");
+    await test.waitFor();
+    const [bisher, wach] = [u.pushes.length, (await schlaeft.count()) === 0];
+    await eigene.evaluate(() => { window.ausgegangen = false; new MutationObserver(() => { window.ausgegangen ||= [...document.querySelectorAll("button:disabled")].some((b) => b.textContent === "Testmitteilung schicken"); }).observe(document.body, { childList: true, subtree: true }); });
+    await test.click();
+    const gesagt = await eigene.locator("#hinweis").innerText();
+    await u.naechsterPush(bisher).catch(() => {});
+    const aus = await eigene.evaluate(() => window.ausgegangen); // bis die Antwort da ist, ein zweiter Tipp brächte nichts
+    pruefe("Testmitteilung: Sie kommt sofort, wenn das System läuft", wach && aus && gesagt.includes("schließ die App") && u.pushes.length === bisher + 1 && u.pushes[bisher].includes("Test"), `${wach} ${aus} · ${gesagt} · ${u.pushes.slice(bisher).join().slice(0, 120)}`);
+    u.befehl("feierabend");
+    await schlaeft.waitFor().catch(() => {});
+    await test.click();
+    pruefe("… und schläft es, steht da, dass es dauern kann", (await schlaeft.count()) === 1 && (await eigene.locator("#hinweis").innerText()).includes("auch, wenn die App zu ist"), await eigene.locator("#hinweis").innerText());
+    await bild(eigene, "testmitteilung_schlaeft");
+    u.befehl("stand");
+    await eigene.evaluate(() => { location.hash = "#start"; });
     await eigene.reload(); // die Frage kommt nur einmal
   }
   await eigene.locator(".meldung").first().waitFor();
