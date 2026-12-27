@@ -30,6 +30,7 @@ const komma = (x) => new Intl.NumberFormat("de-DE", { minimumFractionDigits: 1, 
   const uhrkarte = inhalt.locator(".uhrkarte");
   await uhrkarte.waitFor();
   pruefe("Auf der Seite einer Aktie: wann sie am wildesten ist und wie es gerade zugeht", (await text(uhrkarte)) === `Börsen-Uhr für Nvidia | Am wildesten von 15:30 bis 16:30 Uhr | Gerade geht es normal zu: meist bis zu ${komma(uh[14][0] / 100)} % in einer halben Stunde.`, await text(uhrkarte));
+  await s.waitForTimeout(1700); // so lange hält die App nach dem Wechsel ihre Stelle fest, dann träfe das Antippen daneben
   await uhrkarte.click();
   const blatt = inhalt.locator(".uhrseite"), karte = inhalt.locator("section.karte"), wort = () => text(karte);
   await blatt.waitFor();
@@ -83,6 +84,7 @@ const komma = (x) => new Intl.NumberFormat("de-DE", { minimumFractionDigits: 1, 
   const nah = daten.stufen.reduce((a, x, i) => (Math.abs(Math.log(x / Math.abs(sprung))) < Math.abs(Math.log(daten.stufen[a] / Math.abs(sprung))) ? i : a), 0) + 1, heute = Math.abs(sprung) < 0.35 ? 0 : Math.sign(sprung) * nah, z = zaehlung(heute);
   const ging = (x, stufe) => `Nach ${x[0]} solchen Starts ging es bis zum Abend ${x[1]}-mal ${stufe < 0 ? "wieder hoch" : stufe > 0 ? "noch weiter hoch" : "hoch"}`;
   pruefe("Auf der Seite einer Aktie: so ist sie heute gestartet, und so ging es sonst weiter", (await text(startkarte)) === `Nvidia ist heute ${komma(Math.abs(sprung))} % ${sprung < 0 ? "tiefer" : "höher"} gestartet | ${ging(z, heute)}.`, `${sprung}: ${await text(startkarte)}`);
+  await s.waitForTimeout(1700);
   await startkarte.click();
   const kopf = inhalt.locator(".starts");
   await kopf.waitFor();
